@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Admin Panel · TikTok Boost</title>
+<style>
+  :root{
+    --bg:#0a0a0f;--panel:#12121a;--panel2:#1a1a24;--border:#26263a;
+    --text:#f4f4f7;--muted:#8a8aa0;--accent:#ff2e63;--accent2:#08d9d6;
+    --ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--info:#3b82f6;
+    --radius:12px;--shadow:0 10px 40px rgba(0,0,0,.5);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);min-height:100vh;font-size:14px;line-height:1.5}
+  a{color:var(--accent2);text-decoration:none}
+  button{font-family:inherit;cursor:pointer;border:none}
+
+  /* Login gate */
+  .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 20% 20%,rgba(255,46,99,.15),transparent 50%),radial-gradient(circle at 80% 80%,rgba(8,217,214,.12),transparent 50%),var(--bg)}
+  .login-box{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:36px 28px;width:100%;max-width:380px;box-shadow:var(--shadow)}
+  .login-box h1{font-size:22px;margin-bottom:6px;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .login-box p{color:var(--muted);margin-bottom:24px;font-size:13px}
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px}
+  .field input,.field select,.field textarea{width:100%;background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:11px 12px;border-radius:8px;font-size:14px;outline:none;transition:border .15s}
+  .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent2)}
+  .btn{background:linear-gradient(135deg,var(--accent),#ff5e8a);color:#fff;padding:11px 18px;border-radius:8px;font-weight:600;font-size:14px;width:100%;transition:transform .1s,filter .1s}
+  .btn:hover{filter:brightness(1.1)}
+  .btn:active{transform:scale(.98)}
+  .btn.ghost{background:var(--panel2);border:1px solid var(--border);width:auto;padding:8px 14px;font-size:13px}
+  .btn.small{width:auto;padding:6px 12px;font-size:12px}
+  .btn.ok{background:var(--ok)}
+  .btn.warn{background:var(--warn)}
+  .btn.bad{background:var(--bad)}
+  .btn.info{background:var(--info)}
+  .err{color:var(--bad);font-size:12px;margin-top:8px;min-height:16px}
+
+  /* App shell */
+  .app{display:none;min-height:100vh}
+  .app.on{display:block}
+  .topbar{background:var(--panel);border-bottom:1px solid var(--border);padding:14px 22px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10}
+  .brand{font-weight:700;font-size:16px;background:linear-gradient(135deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .layout{display:grid;grid-template-columns:220px 1fr;min-height:calc(100vh - 55px)}
+  .sidebar{background:var(--panel);border-right:1px solid var(--border);padding:18px 12px}
+  .navitem{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:8px;color:var(--muted);font-size:14px;cursor:pointer;margin-bottom:4px;transition:.15s}
+  .navitem:hover{background:var(--panel2);color:var(--text)}
+  .navitem.active{background:linear-gradient(135deg,rgba(255,46,99,.2),rgba(8,217,214,.1));color:var(--text)}
+  .navitem .nb{background:var(--accent);color:#fff;font-size:11px;padding:1px 8px;border-radius:20px;font-weight:700;display:none}
+  .navitem .nb.on{display:inline-block}
+  .main{padding:24px}
+  .page-title{font-size:22px;margin-bottom:20px;font-weight:700}
+
+  /* Stats */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:24px}
+  .stat{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px}
+  .stat .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+  .stat .value{font-size:28px;font-weight:700;margin-top:6px}
+  .stat.a{border-top:3px solid var(--info)}
+  .stat.b{border-top:3px solid var(--warn)}
+  .stat.c{border-top:3px solid var(--accent2)}
+  .stat.d{border-top:3px solid var(--ok)}
+
+  /* Table */
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+  .card-hd{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .card-hd h3{font-size:15px}
+  .search{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:8px;font-size:13px;min-width:200px;outline:none}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:12px 14px;text-align:left;font-size:13px;border-bottom:1px solid var(--border)}
+  th{background:var(--panel2);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px;font-weight:600}
+  tr:hover td{background:rgba(255,255,255,.02)}
+  .badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.3px}
+  .b-received{background:rgba(139,92,246,.15);color:#a78bfa}
+  .b-pending{background:rgba(245,158,11,.15);color:var(--warn)}
+  .b-verified{background:rgba(59,130,246,.15);color:var(--info)}
+  .b-processing{background:rgba(8,217,214,.15);color:var(--accent2)}
+  .b-completed{background:rgba(34,197,94,.15);color:var(--ok)}
+  .b-rejected{background:rgba(239,68,68,.15);color:var(--bad)}
+  .empty{padding:40px;text-align:center;color:var(--muted)}
+  .tid{font-family:ui-monospace,Menlo,monospace;color:var(--accent2);font-weight:700;font-size:12px}
+
+  /* Modal */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;padding:20px;z-index:100}
+  .modal.on{display:flex}
+  .modal-box{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);max-width:640px;width:100%;max-height:90vh;overflow-y:auto}
+  .modal-hd{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+  .modal-bd{padding:20px}
+  .close{background:transparent;color:var(--muted);font-size:22px}
+  .kv{display:grid;grid-template-columns:150px 1fr;gap:10px 14px;margin-bottom:16px;font-size:13px}
+  .kv dt{color:var(--muted)}
+  .kv dd{color:var(--text);word-break:break-word}
+  .screenshot{max-width:100%;border-radius:8px;border:1px solid var(--border);margin-top:8px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;padding-top:16px;border-top:1px solid var(--border);margin-top:16px}
+
+  .messages{display:grid;grid-template-columns:1fr;gap:10px}
+  .msg-item{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px}
+  .msg-item .who{font-weight:600;font-size:13px}
+  .msg-item .when{color:var(--muted);font-size:11px}
+  .msg-item .body{margin-top:6px;color:var(--text);font-size:13px;white-space:pre-wrap}
+  .reply-row{display:flex;gap:8px;margin-top:8px}
+  .reply-row textarea{flex:1;min-height:60px;resize:vertical;background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px;border-radius:6px;font-size:13px;outline:none}
+
+  /* LIVE CHATS */
+  .chat-layout{display:grid;grid-template-columns:280px 1fr;gap:14px;height:calc(100vh - 160px);min-height:500px}
+  .chat-list{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column}
+  .chat-list-hd{padding:12px 14px;border-bottom:1px solid var(--border);font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+  .chat-list-body{overflow-y:auto;flex:1}
+  .chat-row{padding:12px 14px;border-bottom:1px solid var(--border);cursor:pointer;transition:.15s;position:relative}
+  .chat-row:hover{background:var(--panel2)}
+  .chat-row.active{background:linear-gradient(135deg,rgba(255,46,99,.15),rgba(8,217,214,.08))}
+  .chat-row .n{font-weight:600;font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .chat-row .p{color:var(--muted);font-size:11px;margin-top:2px}
+  .chat-row .snip{color:var(--muted);font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chat-row .ub{background:var(--accent);color:#fff;font-size:10px;padding:1px 7px;border-radius:20px;font-weight:700}
+  .chat-view{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);display:flex;flex-direction:column;overflow:hidden}
+  .chat-view-hd{padding:14px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .chat-view-hd .info{font-size:14px}
+  .chat-view-hd .info .who{font-weight:700}
+  .chat-view-hd .info .meta{color:var(--muted);font-size:11px;margin-top:2px}
+  .chat-stream{flex:1;overflow-y:auto;padding:16px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+  .cmsg{max-width:70%;padding:9px 12px;border-radius:12px;font-size:13px;line-height:1.45;word-wrap:break-word}
+  .cmsg.customer{align-self:flex-start;background:var(--panel2);border:1px solid var(--border);border-bottom-left-radius:4px}
+  .cmsg.admin{align-self:flex-end;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border-bottom-right-radius:4px}
+  .cmsg.system{align-self:center;background:transparent;color:var(--muted);font-size:11px;padding:2px}
+  .cmsg .t{display:block;font-size:10px;opacity:.7;margin-top:3px}
+  .chat-compose{border-top:1px solid var(--border);padding:12px;display:flex;gap:8px;background:var(--panel)}
+  .chat-compose input{flex:1;background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:8px;font-size:13px;outline:none}
+  .chat-compose input:focus{border-color:var(--accent2)}
+  .chat-compose button{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;padding:0 18px;border-radius:8px;border:none;cursor:pointer;font-weight:700;font-size:13px}
+  .chat-placeholder{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;padding:20px;text-align:center}
+
+  .toast{position:fixed;bottom:20px;right:20px;background:var(--panel);border:1px solid var(--border);border-left:4px solid var(--ok);padding:12px 18px;border-radius:8px;box-shadow:var(--shadow);z-index:200;opacity:0;transform:translateY(20px);transition:.25s}
+  .toast.on{opacity:1;transform:translateY(0)}
+
+  @media(max-width:800px){
+    .layout{grid-template-columns:1fr}
+    .sidebar{display:flex;overflow-x:auto;border-right:none;border-bottom:1px solid var(--border);padding:8px}
+    .navitem{white-space:nowrap;margin-right:6px;margin-bottom:0}
+    .kv{grid-template-columns:1fr}
+    th:nth-child(3),td:nth-child(3),th:nth-child(4),td:nth-child(4){display:none}
+    .chat-layout{grid-template-columns:1fr;height:auto}
+    .chat-list-body{max-height:250px}
+    .chat-stream{min-height:340px}
+  }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div class="login-wrap" id="loginView">
+  <form class="login-box" id="loginForm" autocomplete="off">
+    <h1>Admin Panel</h1>
+    <p>Restricted area. Authorized personnel only.</p>
+    <div class="field">
+      <label>Username</label>
+      <input type="text" id="lu" required autocomplete="off" />
+    </div>
+    <div class="field">
+      <label>Password</label>
+      <input type="password" id="lp" required autocomplete="new-password" />
+    </div>
+    <button class="btn" type="submit">Sign in</button>
+    <div class="err" id="lerr"></div>
+  </form>
+</div>
+
+<!-- APP -->
+<div class="app" id="appView">
+  <div class="topbar">
+    <div class="brand">TikTok Boost · Admin</div>
+    <div>
+      <button class="btn ghost" id="logoutBtn">Sign out</button>
+    </div>
+  </div>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="navitem active" data-tab="dash"><span>Dashboard</span></div>
+      <div class="navitem" data-tab="orders"><span>Orders</span></div>
+      <div class="navitem" data-tab="chats"><span>Live Chats</span><span class="nb" id="navChatBadge">0</span></div>
+      <div class="navitem" data-tab="messages"><span>Order Messages</span></div>
+    </aside>
+    <main class="main">
+
+      <!-- Dashboard -->
+      <section data-page="dash">
+        <div class="page-title">Dashboard</div>
+        <div class="stats">
+          <div class="stat a"><div class="label">Total Orders</div><div class="value" id="sTotal">0</div></div>
+          <div class="stat b"><div class="label">Payment Under Review</div><div class="value" id="sPending">0</div></div>
+          <div class="stat c"><div class="label">Processing</div><div class="value" id="sProcessing">0</div></div>
+          <div class="stat d"><div class="label">Completed</div><div class="value" id="sCompleted">0</div></div>
+        </div>
+        <div class="card">
+          <div class="card-hd"><h3>Recent Orders</h3></div>
+          <table><thead><tr><th>Tracking ID</th><th>Customer</th><th>Service</th><th>Date</th><th>Status</th></tr></thead>
+          <tbody id="recentTbody"></tbody></table>
+        </div>
+      </section>
+
+      <!-- Orders -->
+      <section data-page="orders" hidden>
+        <div class="page-title">Orders</div>
+        <div class="card">
+          <div class="card-hd">
+            <h3>All Orders</h3>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <select class="search" id="fStatus">
+                <option value="">All statuses</option>
+                <option>Order Received</option>
+                <option>Payment Under Review</option>
+                <option>Payment Approved</option>
+                <option>Processing</option>
+                <option>Completed</option>
+                <option>Rejected</option>
+              </select>
+              <input class="search" id="fSearch" placeholder="Search ID, name, email, phone..." />
+            </div>
+          </div>
+          <table><thead><tr><th>Tracking ID</th><th>Customer</th><th>Service</th><th>Date</th><th>Status</th><th></th></tr></thead>
+          <tbody id="ordersTbody"></tbody></table>
+        </div>
+      </section>
+
+      <!-- Live Chats -->
+      <section data-page="chats" hidden>
+        <div class="page-title">Live Chats</div>
+        <div class="chat-layout">
+          <div class="chat-list">
+            <div class="chat-list-hd">Customers</div>
+            <div class="chat-list-body" id="chatList"></div>
+          </div>
+          <div class="chat-view" id="chatView">
+            <div class="chat-placeholder" id="chatPlaceholder">Select a conversation to view messages.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Order Messages -->
+      <section data-page="messages" hidden>
+        <div class="page-title">Order Messages</div>
+        <div id="msgsWrap" class="messages"></div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- Order modal -->
+<div class="modal" id="orderModal">
+  <div class="modal-box">
+    <div class="modal-hd">
+      <h3 id="omTitle">Order</h3>
+      <button class="close" onclick="closeOrder()">&times;</button>
+    </div>
+    <div class="modal-bd" id="omBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  const ADMIN_USER = 'admin';
+  const ADMIN_PASS = 'admin123';
+  const SESSION_KEY = 'tb_admin_session';
+  const ORDERS_KEY = 'tb_orders';
+  const MSGS_KEY = 'tb_messages';
+  const CHATS_KEY = 'tb_chats';
+  const CHAT_SEEN_KEY = 'tb_admin_chat_seen'; // { chatId: seenCount }
+
+  const $ = s => document.querySelector(s);
+  const loginView = $('#loginView'), appView = $('#appView');
+  let activeChatId = null;
+
+  function showToast(msg, ok=true){
+    const t=$('#toast'); t.textContent=msg;
+    t.style.borderLeftColor = ok ? 'var(--ok)' : 'var(--bad)';
+    t.classList.add('on');
+    setTimeout(()=>t.classList.remove('on'), 2200);
+  }
+
+  function getOrders(){ try{return JSON.parse(localStorage.getItem(ORDERS_KEY)||'[]')}catch(e){return[]} }
+  function setOrders(a){ localStorage.setItem(ORDERS_KEY, JSON.stringify(a)); }
+  function getMsgs(){ try{return JSON.parse(localStorage.getItem(MSGS_KEY)||'[]')}catch(e){return[]} }
+  function setMsgs(a){ localStorage.setItem(MSGS_KEY, JSON.stringify(a)); }
+  function getChats(){ try{return JSON.parse(localStorage.getItem(CHATS_KEY)||'{}')}catch(e){return{}} }
+  function setChats(o){ localStorage.setItem(CHATS_KEY, JSON.stringify(o)); }
+  function getSeen(){ try{return JSON.parse(localStorage.getItem(CHAT_SEEN_KEY)||'{}')}catch(e){return{}} }
+  function setSeen(o){ localStorage.setItem(CHAT_SEEN_KEY, JSON.stringify(o)); }
+
+  // ---- Auth
+  function isAuthed(){ return sessionStorage.getItem(SESSION_KEY) === '1'; }
+  function showApp(){ loginView.style.display='none'; appView.classList.add('on'); render(); }
+  function showLogin(){ loginView.style.display='flex'; appView.classList.remove('on'); }
+  $('#loginForm').addEventListener('submit', e=>{
+    e.preventDefault();
+    const u=$('#lu').value.trim(), p=$('#lp').value;
+    if(u===ADMIN_USER && p===ADMIN_PASS){
+      sessionStorage.setItem(SESSION_KEY,'1');
+      $('#lerr').textContent=''; showApp();
+    } else { $('#lerr').textContent='Invalid credentials.'; }
+  });
+  $('#logoutBtn').addEventListener('click', ()=>{
+    sessionStorage.removeItem(SESSION_KEY);
+    $('#lu').value=''; $('#lp').value=''; showLogin();
+  });
+
+  // ---- Tabs
+  document.querySelectorAll('.navitem').forEach(el=>{
+    el.addEventListener('click', ()=>{
+      document.querySelectorAll('.navitem').forEach(n=>n.classList.remove('active'));
+      el.classList.add('active');
+      const t=el.dataset.tab;
+      document.querySelectorAll('[data-page]').forEach(p=>p.hidden = p.dataset.page!==t);
+      if(t==='chats') renderChats();
+    });
+  });
+
+  $('#fStatus').addEventListener('change', renderOrders);
+  $('#fSearch').addEventListener('input', renderOrders);
+
+  function render(){ renderStats(); renderRecent(); renderOrders(); renderMsgs(); renderChats(); updateChatNavBadge(); }
+
+  function renderStats(){
+    const o = getOrders();
+    $('#sTotal').textContent = o.length;
+    $('#sPending').textContent = o.filter(x=>x.status==='Payment Under Review'||x.status==='Pending Review'||x.status==='Order Received').length;
+    $('#sProcessing').textContent = o.filter(x=>x.status==='Processing').length;
+    $('#sCompleted').textContent = o.filter(x=>x.status==='Completed').length;
+  }
+
+  function statusBadge(s){
+    const cls = {
+      'Order Received':'b-received',
+      'Pending Review':'b-pending','Payment Under Review':'b-pending',
+      'Payment Verified':'b-verified','Payment Approved':'b-verified',
+      'Processing':'b-processing',
+      'Completed':'b-completed',
+      'Rejected':'b-rejected'
+    }[s]||'b-pending';
+    return `<span class="badge ${cls}">${s}</span>`;
+  }
+
+  function fmtDate(iso){ try{return new Date(iso).toLocaleString()}catch(e){return ''} }
+  function tidOf(o){ return o.trackingId || o.id; }
+
+  function renderRecent(){
+    const rows = getOrders().slice(-8).reverse();
+    const tb = $('#recentTbody');
+    if(!rows.length){ tb.innerHTML = '<tr><td colspan="5" class="empty">No orders yet.</td></tr>'; return; }
+    tb.innerHTML = rows.map(o=>`
+      <tr style="cursor:pointer" onclick="openOrder('${o.id}')">
+        <td><span class="tid">${escapeHtml(tidOf(o))}</span></td>
+        <td>${escapeHtml(o.fullName)}</td>
+        <td>${escapeHtml(o.service)}</td>
+        <td>${fmtDate(o.createdAt)}</td>
+        <td>${statusBadge(o.status)}</td>
+      </tr>`).join('');
+  }
+
+  function renderOrders(){
+    const q = ($('#fSearch').value||'').toLowerCase();
+    const st = $('#fStatus').value;
+    let rows = getOrders().slice().reverse();
+    if(st) rows = rows.filter(o=>o.status===st);
+    if(q) rows = rows.filter(o => (tidOf(o)+' '+o.fullName+' '+o.email+' '+o.whatsapp).toLowerCase().includes(q));
+    const tb = $('#ordersTbody');
+    if(!rows.length){ tb.innerHTML = '<tr><td colspan="6" class="empty">No orders match.</td></tr>'; return; }
+    tb.innerHTML = rows.map(o=>`
+      <tr>
+        <td><span class="tid">${escapeHtml(tidOf(o))}</span></td>
+        <td>${escapeHtml(o.fullName)}<div style="color:var(--muted);font-size:11px">${escapeHtml(o.email)}</div></td>
+        <td>${escapeHtml(o.service)}</td>
+        <td>${fmtDate(o.createdAt)}</td>
+        <td>${statusBadge(o.status)}</td>
+        <td><button class="btn small info" onclick="openOrder('${o.id}')">View</button></td>
+      </tr>`).join('');
+  }
+
+  window.openOrder = function(id){
+    const o = getOrders().find(x=>x.id===id); if(!o) return;
+    $('#omTitle').textContent = 'Order '+tidOf(o);
+    $('#omBody').innerHTML = `
+      <dl class="kv">
+        <dt>Tracking ID</dt><dd><span class="tid">${escapeHtml(tidOf(o))}</span></dd>
+        <dt>Status</dt><dd>${statusBadge(o.status)}</dd>
+        <dt>Full name</dt><dd>${escapeHtml(o.fullName)}</dd>
+        <dt>WhatsApp</dt><dd><a href="https://wa.me/${encodeURIComponent(o.whatsapp.replace(/[^\d]/g,''))}" target="_blank">${escapeHtml(o.whatsapp)}</a></dd>
+        <dt>Email</dt><dd>${escapeHtml(o.email)}</dd>
+        <dt>Country</dt><dd>${escapeHtml(o.country)}</dd>
+        <dt>Service</dt><dd>${escapeHtml(o.service)}</dd>
+        <dt>Notes</dt><dd>${escapeHtml(o.notes||'—')}</dd>
+        <dt>Submitted</dt><dd>${fmtDate(o.createdAt)}</dd>
+        <dt>Payment screenshot</dt><dd>${o.screenshot?`<img class="screenshot" src="${o.screenshot}" alt="payment"/>`:'—'}</dd>
+      </dl>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px;font-weight:600">Update status (visible to customer via tracking)</div>
+      <div class="actions">
+        <button class="btn small" style="background:#8b5cf6;color:#fff" onclick="setStatus('${o.id}','Order Received')">1. Order Received</button>
+        <button class="btn small warn" onclick="setStatus('${o.id}','Payment Under Review')">2. Payment Under Review</button>
+        <button class="btn small info" onclick="setStatus('${o.id}','Payment Approved')">3. Payment Approved</button>
+        <button class="btn small" style="background:var(--accent2);color:#000" onclick="setStatus('${o.id}','Processing')">4. Processing</button>
+        <button class="btn small ok" onclick="setStatus('${o.id}','Completed')">5. Completed</button>
+        <button class="btn small bad" onclick="setStatus('${o.id}','Rejected')">Reject</button>
+      </div>`;
+    $('#orderModal').classList.add('on');
+  };
+  window.closeOrder = ()=> $('#orderModal').classList.remove('on');
+  window.setStatus = function(id, s){
+    const arr = getOrders();
+    const i = arr.findIndex(x=>x.id===id); if(i<0) return;
+    arr[i].status = s;
+    arr[i].updatedAt = new Date().toISOString();
+    setOrders(arr);
+    const msgs = getMsgs();
+    msgs.push({id:'m_'+Date.now(), orderId:id, from:'admin', body:`Your order status has been updated to: ${s}`, at:new Date().toISOString()});
+    setMsgs(msgs);
+    showToast('Status updated · customer can see it via tracking');
+    render();
+    closeOrder();
+  };
+
+  // ---- Order Messages tab
+  function renderMsgs(){
+    const wrap = $('#msgsWrap');
+    const orders = getOrders();
+    const msgs = getMsgs();
+    const groups = {};
+    orders.forEach(o => groups[o.id] = {order:o, items:[]});
+    msgs.forEach(m => { if(groups[m.orderId]) groups[m.orderId].items.push(m); });
+    const list = Object.values(groups).filter(g=>g.items.length>0).reverse();
+    if(!list.length){ wrap.innerHTML='<div class="empty" style="background:var(--panel);border:1px solid var(--border);border-radius:12px">No order messages yet.</div>'; return; }
+    wrap.innerHTML = list.map(g=>`
+      <div class="msg-item">
+        <div class="who">${escapeHtml(g.order.fullName)} <span class="when">· ${escapeHtml(tidOf(g.order))}</span></div>
+        <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
+          ${g.items.map(m=>`
+            <div style="background:${m.from==='admin'?'rgba(8,217,214,.08)':'var(--panel2)'};padding:8px 12px;border-radius:8px;border:1px solid var(--border)">
+              <div class="when">${m.from==='admin'?'Admin':'Customer'} · ${fmtDate(m.at)}</div>
+              <div class="body">${escapeHtml(m.body)}</div>
+            </div>`).join('')}
+        </div>
+        <div class="reply-row">
+          <textarea placeholder="Type a reply to customer..." id="r_${g.order.id}"></textarea>
+          <button class="btn small info" onclick="sendReply('${g.order.id}')">Send</button>
+        </div>
+      </div>
+    `).join('');
+  }
+  window.sendReply = function(orderId){
+    const ta = document.getElementById('r_'+orderId);
+    const body = (ta.value||'').trim(); if(!body) return;
+    const msgs = getMsgs();
+    msgs.push({id:'m_'+Date.now(), orderId, from:'admin', body, at:new Date().toISOString()});
+    setMsgs(msgs);
+    ta.value=''; renderMsgs();
+    showToast('Reply sent');
+  };
+
+  // ---- LIVE CHATS
+  function chatUnread(chatId){
+    const chats = getChats(); const c = chats[chatId]; if(!c) return 0;
+    const seen = getSeen()[chatId] || 0;
+    let n=0;
+    for(let i=seen;i<c.messages.length;i++) if(c.messages[i].from==='customer') n++;
+    return n;
+  }
+  function totalUnread(){
+    const chats = getChats();
+    return Object.keys(chats).reduce((s,id)=>s+chatUnread(id),0);
+  }
+  function updateChatNavBadge(){
+    const b = $('#navChatBadge');
+    const n = totalUnread();
+    if(n>0){ b.textContent = n; b.classList.add('on'); }
+    else b.classList.remove('on');
+  }
+
+  function renderChats(){
+    const chats = getChats();
+    const list = Object.values(chats).sort((a,b)=>{
+      const at = new Date(a.updatedAt||a.createdAt).getTime();
+      const bt = new Date(b.updatedAt||b.createdAt).getTime();
+      return bt-at;
+    });
+    const listEl = $('#chatList');
+    if(!list.length){ listEl.innerHTML = '<div class="empty" style="padding:24px;font-size:13px">No customer chats yet.</div>'; }
+    else {
+      listEl.innerHTML = list.map(c=>{
+        const last = c.messages[c.messages.length-1];
+        const snip = last ? (last.from==='admin'?'You: ':last.from==='customer'?'':'')+String(last.body||'').slice(0,60) : '';
+        const un = chatUnread(c.id);
+        return `<div class="chat-row ${c.id===activeChatId?'active':''}" onclick="selectChat('${c.id}')">
+          <div class="n"><span>${escapeHtml(c.name||'Guest')}</span>${un?`<span class="ub">${un}</span>`:''}</div>
+          <div class="p">${escapeHtml(c.phone||'—')} · ${fmtDate(c.updatedAt||c.createdAt)}</div>
+          <div class="snip">${escapeHtml(snip)}</div>
+        </div>`;
+      }).join('');
+    }
+    renderChatView();
+    updateChatNavBadge();
+  }
+
+  window.selectChat = function(id){
+    activeChatId = id;
+    // mark as seen
+    const chats = getChats(); const c = chats[id]; if(c){
+      const seen = getSeen(); seen[id] = c.messages.length; setSeen(seen);
+    }
+    renderChats();
+  };
+
+  function renderChatView(){
+    const view = $('#chatView');
+    if(!activeChatId){ view.innerHTML = '<div class="chat-placeholder">Select a conversation to view messages.</div>'; return; }
+    const c = getChats()[activeChatId];
+    if(!c){ activeChatId=null; view.innerHTML = '<div class="chat-placeholder">Conversation not found.</div>'; return; }
+    view.innerHTML = `
+      <div class="chat-view-hd">
+        <div class="info">
+          <div class="who">${escapeHtml(c.name||'Guest')}</div>
+          <div class="meta">${escapeHtml(c.phone||'—')} · Started ${fmtDate(c.createdAt)}</div>
+        </div>
+      </div>
+      <div class="chat-stream" id="chatStream"></div>
+      <form class="chat-compose" id="chatComposeForm">
+        <input type="text" id="chatComposeInput" placeholder="Type a reply to ${escapeHtml(c.name||'customer')}..." maxlength="500" autocomplete="off"/>
+        <button type="submit">Send</button>
+      </form>`;
+    const stream = document.getElementById('chatStream');
+    stream.innerHTML = c.messages.map(m=>{
+      if(m.from==='system') return `<div class="cmsg system">${escapeHtml(m.body)}</div>`;
+      return `<div class="cmsg ${m.from}">${escapeHtml(m.body)}<span class="t">${fmtDate(m.at)}</span></div>`;
+    }).join('');
+    stream.scrollTop = stream.scrollHeight;
+    document.getElementById('chatComposeForm').addEventListener('submit', e=>{
+      e.preventDefault();
+      const inp = document.getElementById('chatComposeInput');
+      const body = inp.value.trim(); if(!body) return;
+      const all = getChats(); const cc = all[activeChatId]; if(!cc) return;
+      cc.messages.push({from:'admin', body, at:new Date().toISOString()});
+      cc.updatedAt = new Date().toISOString();
+      setChats(all);
+      const seen = getSeen(); seen[activeChatId] = cc.messages.length; setSeen(seen);
+      inp.value='';
+      renderChats();
+    });
+    document.getElementById('chatComposeInput').focus();
+  }
+
+  function escapeHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+
+  // Cross-tab sync
+  window.addEventListener('storage', e=>{
+    if(!isAuthed()) return;
+    if(e.key===ORDERS_KEY || e.key===MSGS_KEY) render();
+    if(e.key===CHATS_KEY){
+      const chats = getChats();
+      // If new message arrived in active chat, notify
+      if(activeChatId && chats[activeChatId]){
+        const before = getSeen()[activeChatId] || 0;
+        const now = chats[activeChatId].messages.length;
+        if(now>before){
+          // check if there's a new customer message
+          const newCustomer = chats[activeChatId].messages.slice(before).some(m=>m.from==='customer');
+          if(newCustomer) showToast('New message from '+(chats[activeChatId].name||'customer'));
+        }
+      } else {
+        // notify for any new customer message
+        const t = totalUnread();
+        if(t>0) showToast('New customer message');
+      }
+      renderChats();
+    }
+  });
+
+  // Poll for updates (safety, same-tab)
+  setInterval(()=>{ if(isAuthed()){ updateChatNavBadge(); } }, 3000);
+
+  // Init
+  if(isAuthed()) showApp(); else showLogin();
+})();
+</script>
+</body>
+</html>
