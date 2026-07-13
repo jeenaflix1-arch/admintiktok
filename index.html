@@ -266,8 +266,9 @@
 // Admin script — replaces localStorage with backend API.
 // ============================================================
 
-// >>> EDIT THIS to your backend Worker URL (no trailing slash) <<<
-const API_BASE = "https://tiktok-boost-api.jeenaflix1.workers.dev";
+// Backend API URL (Cloudflare Worker)
+const API_URL = "https://tiktok-boost-api.jeenaflix1.workers.dev";
+const API_BASE = API_URL;
 
 (function(){
   const SESSION_KEY = 'tb_admin_session';   // stores { token } in sessionStorage
@@ -480,6 +481,15 @@ const API_BASE = "https://tiktok-boost-api.jeenaflix1.workers.dev";
     else b.classList.remove('on');
   }
 
+  function chatStatusInfo(c){
+    if(c.ended) return { label:'Chat ended', color:'var(--bad)' };
+    if(c.awaitingAdmin) return { label:'Waiting for agent', color:'var(--warn,#f59e0b)' };
+    // If last message was admin (or only system) => already replied
+    const last = c.messages[c.messages.length-1];
+    if(last && last.from==='admin') return { label:'Agent replied', color:'var(--ok)' };
+    return { label:'Active', color:'var(--muted)' };
+  }
+
   function renderChats(){
     const list = chatsCache;
     const listEl = $('#chatList');
@@ -487,12 +497,14 @@ const API_BASE = "https://tiktok-boost-api.jeenaflix1.workers.dev";
     else {
       listEl.innerHTML = list.map(c=>{
         const last = c.messages[c.messages.length-1];
-        const snip = last ? (last.from==='admin'?'You: ':'')+String(last.body||'').slice(0,60) : '';
+        const snip = last ? (last.from==='admin'?'You: ':(last.from==='system'?'':''))+String(last.body||(last.attachment?'📎 image':'')).slice(0,60) : '';
         const un = chatUnread(c);
+        const st = chatStatusInfo(c);
         return `<div class="chat-row ${c.id===activeChatId?'active':''}" onclick="selectChat('${c.id}')">
           <div class="n"><span>${escapeHtml(c.name||'Guest')}</span>${un?`<span class="ub">${un}</span>`:''}</div>
           <div class="p">${escapeHtml(c.phone||'—')} · ${fmtDate(c.updatedAt||c.createdAt)}</div>
           <div class="snip">${escapeHtml(snip)}</div>
+          <div class="p" style="color:${st.color};font-weight:700;margin-top:3px">● ${st.label}</div>
         </div>`;
       }).join('');
     }
@@ -507,47 +519,74 @@ const API_BASE = "https://tiktok-boost-api.jeenaflix1.workers.dev";
     renderChats();
   };
 
+  window.endChatAdmin = async function(id){
+    if(!id) return;
+    if(!confirm('End this chat? The customer will need to start a new session.')) return;
+    try {
+      await api('/api/chats/'+encodeURIComponent(id)+'/end', { method:'POST', body: JSON.stringify({ by:'admin' }) });
+      showToast('Chat ended');
+      await refreshAll();
+    } catch(err){ showToast('End failed: '+err.message, false); }
+  };
+
   function renderChatView(){
     const view = $('#chatView');
     if(!activeChatId){ view.innerHTML = '<div class="chat-placeholder">Select a conversation to view messages.</div>'; return; }
     const c = chatsCache.find(x=>x.id===activeChatId);
     if(!c){ activeChatId=null; view.innerHTML = '<div class="chat-placeholder">Conversation not found.</div>'; return; }
+    const st = chatStatusInfo(c);
+    const waPhone = String(c.phone||'').replace(/[^\d]/g,'');
     view.innerHTML = `
       <div class="chat-view-hd">
         <div class="info">
-          <div class="who">${escapeHtml(c.name||'Guest')}</div>
-          <div class="meta">${escapeHtml(c.phone||'—')} · Started ${fmtDate(c.createdAt)}</div>
+          <div class="who">${escapeHtml(c.name||'Guest')} <span style="color:${st.color};font-size:11px;font-weight:700;margin-left:6px">● ${st.label}</span></div>
+          <div class="meta">
+            WhatsApp: ${waPhone?`<a href="https://wa.me/${encodeURIComponent(waPhone)}" target="_blank" style="color:var(--accent2)">${escapeHtml(c.phone)}</a>`:'—'}
+            · Session <code style="font-size:10px">${escapeHtml(c.id)}</code>
+            · Started ${fmtDate(c.createdAt)}
+          </div>
+        </div>
+        <div style="display:flex;gap:6px">
+          ${c.ended ? '' : `<button class="btn small bad" onclick="endChatAdmin('${c.id}')">End Chat</button>`}
         </div>
       </div>
       <div class="chat-stream" id="chatStream"></div>
-      <form class="chat-compose" id="chatComposeForm">
-        <input type="text" id="chatComposeInput" placeholder="Type a reply to ${escapeHtml(c.name||'customer')}..." maxlength="500" autocomplete="off"/>
-        <button type="submit">Send</button>
-      </form>`;
+      ${c.ended
+        ? '<div class="chat-placeholder" style="border-top:1px solid var(--border);padding:14px;font-size:12px">This chat has ended. The customer must start a new session to reach you.</div>'
+        : `<form class="chat-compose" id="chatComposeForm">
+             <input type="text" id="chatComposeInput" placeholder="Type a reply to ${escapeHtml(c.name||'customer')}..." maxlength="500" autocomplete="off"/>
+             <button type="submit">Send</button>
+           </form>`}
+    `;
     const stream = document.getElementById('chatStream');
     stream.innerHTML = c.messages.map(m=>{
       if(m.from==='system') return `<div class="cmsg system">${escapeHtml(m.body)}</div>`;
-      return `<div class="cmsg ${m.from}">${escapeHtml(m.body)}<span class="t">${fmtDate(m.at)}</span></div>`;
+      const img = m.attachment ? `<img src="${m.attachment}" alt="attachment" style="max-width:220px;border-radius:8px;display:block;margin-bottom:4px;cursor:pointer" onclick="window.open('${m.attachment}','_blank')"/>` : '';
+      const txt = m.body ? escapeHtml(m.body) : '';
+      return `<div class="cmsg ${m.from}">${img}${txt}<span class="t">${fmtDate(m.at)}</span></div>`;
     }).join('');
     stream.scrollTop = stream.scrollHeight;
-    document.getElementById('chatComposeForm').addEventListener('submit', async e=>{
-      e.preventDefault();
-      const inp = document.getElementById('chatComposeInput');
-      const body = inp.value.trim(); if(!body) return;
-      inp.value='';
-      try {
-        await api('/api/chats/'+encodeURIComponent(activeChatId)+'/messages', {
-          method:'POST', body: JSON.stringify({from:'admin', body})
-        });
-        await refreshAll();
-        // keep active chat selected and mark seen
-        const c2 = chatsCache.find(x=>x.id===activeChatId);
-        if(c2){ const seen = getSeen(); seen[activeChatId] = c2.messages.length; setSeen(seen); }
-        renderChats();
-      } catch(err){ showToast('Send failed: '+err.message, false); }
-    });
-    document.getElementById('chatComposeInput').focus();
+    const form = document.getElementById('chatComposeForm');
+    if(form){
+      form.addEventListener('submit', async e=>{
+        e.preventDefault();
+        const inp = document.getElementById('chatComposeInput');
+        const body = inp.value.trim(); if(!body) return;
+        inp.value='';
+        try {
+          await api('/api/chats/'+encodeURIComponent(activeChatId)+'/messages', {
+            method:'POST', body: JSON.stringify({from:'admin', body})
+          });
+          await refreshAll();
+          const c2 = chatsCache.find(x=>x.id===activeChatId);
+          if(c2){ const seen = getSeen(); seen[activeChatId] = c2.messages.length; setSeen(seen); }
+          renderChats();
+        } catch(err){ showToast('Send failed: '+err.message, false); }
+      });
+      document.getElementById('chatComposeInput').focus();
+    }
   }
+
 
   function escapeHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
 
