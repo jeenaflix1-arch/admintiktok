@@ -262,18 +262,23 @@
 <div class="toast" id="toast"></div>
 
 <script>
+// ============================================================
+// Admin script — replaces localStorage with backend API.
+// ============================================================
+
+// >>> EDIT THIS to your backend Worker URL (no trailing slash) <<<
+const API_BASE = "https://tiktok-boost-api.jeenaflix1.workers.dev";
+
 (function(){
-  const ADMIN_USER = 'admin';
-  const ADMIN_PASS = 'admin123';
-  const SESSION_KEY = 'tb_admin_session';
-  const ORDERS_KEY = 'tb_orders';
-  const MSGS_KEY = 'tb_messages';
-  const CHATS_KEY = 'tb_chats';
-  const CHAT_SEEN_KEY = 'tb_admin_chat_seen'; // { chatId: seenCount }
+  const SESSION_KEY = 'tb_admin_session';   // stores { token } in sessionStorage
+  const CHAT_SEEN_KEY = 'tb_admin_chat_seen'; // {chatId: seenCount} - local only
 
   const $ = s => document.querySelector(s);
   const loginView = $('#loginView'), appView = $('#appView');
   let activeChatId = null;
+  let ordersCache = [];
+  let chatsCache  = [];
+  let openOrderCache = null; // full order (with screenshot) currently open in modal
 
   function showToast(msg, ok=true){
     const t=$('#toast'); t.textContent=msg;
@@ -282,29 +287,55 @@
     setTimeout(()=>t.classList.remove('on'), 2200);
   }
 
-  function getOrders(){ try{return JSON.parse(localStorage.getItem(ORDERS_KEY)||'[]')}catch(e){return[]} }
-  function setOrders(a){ localStorage.setItem(ORDERS_KEY, JSON.stringify(a)); }
-  function getMsgs(){ try{return JSON.parse(localStorage.getItem(MSGS_KEY)||'[]')}catch(e){return[]} }
-  function setMsgs(a){ localStorage.setItem(MSGS_KEY, JSON.stringify(a)); }
-  function getChats(){ try{return JSON.parse(localStorage.getItem(CHATS_KEY)||'{}')}catch(e){return{}} }
-  function setChats(o){ localStorage.setItem(CHATS_KEY, JSON.stringify(o)); }
+  function getToken(){
+    try { return (JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null')||{}).token || null; }
+    catch(e){ return null; }
+  }
+  function setToken(t){ sessionStorage.setItem(SESSION_KEY, JSON.stringify({token:t})); }
+  function clearToken(){ sessionStorage.removeItem(SESSION_KEY); }
+
+  async function api(path, opts){
+    const tok = getToken();
+    const res = await fetch(API_BASE + path, {
+      ...opts,
+      headers: {
+        'Content-Type':'application/json',
+        ...(tok ? {'X-Admin-Token': tok} : {}),
+        ...(opts && opts.headers)
+      }
+    });
+    let data = null;
+    try { data = await res.json(); } catch(e){}
+    if(!res.ok) throw new Error((data && data.error) || ('HTTP '+res.status));
+    return data;
+  }
+
   function getSeen(){ try{return JSON.parse(localStorage.getItem(CHAT_SEEN_KEY)||'{}')}catch(e){return{}} }
   function setSeen(o){ localStorage.setItem(CHAT_SEEN_KEY, JSON.stringify(o)); }
 
   // ---- Auth
-  function isAuthed(){ return sessionStorage.getItem(SESSION_KEY) === '1'; }
-  function showApp(){ loginView.style.display='none'; appView.classList.add('on'); render(); }
-  function showLogin(){ loginView.style.display='flex'; appView.classList.remove('on'); }
-  $('#loginForm').addEventListener('submit', e=>{
+  function isAuthed(){ return !!getToken(); }
+  function showApp(){ loginView.style.display='none'; appView.classList.add('on'); refreshAll(); startPolling(); }
+  function showLogin(){ loginView.style.display='flex'; appView.classList.remove('on'); stopPolling(); }
+
+  $('#loginForm').addEventListener('submit', async e=>{
     e.preventDefault();
     const u=$('#lu').value.trim(), p=$('#lp').value;
-    if(u===ADMIN_USER && p===ADMIN_PASS){
-      sessionStorage.setItem(SESSION_KEY,'1');
-      $('#lerr').textContent=''; showApp();
-    } else { $('#lerr').textContent='Invalid credentials.'; }
+    $('#lerr').textContent='';
+    try {
+      const res = await fetch(API_BASE + '/api/login', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({username:u, password:p})
+      });
+      const data = await res.json().catch(()=>({}));
+      if(!res.ok) throw new Error(data.error || 'Invalid credentials');
+      setToken(data.token);
+      showApp();
+    } catch(err){ $('#lerr').textContent = err.message; }
   });
   $('#logoutBtn').addEventListener('click', ()=>{
-    sessionStorage.removeItem(SESSION_KEY);
+    clearToken();
     $('#lu').value=''; $('#lp').value=''; showLogin();
   });
 
@@ -322,10 +353,23 @@
   $('#fStatus').addEventListener('change', renderOrders);
   $('#fSearch').addEventListener('input', renderOrders);
 
-  function render(){ renderStats(); renderRecent(); renderOrders(); renderMsgs(); renderChats(); updateChatNavBadge(); }
+  async function refreshAll(){
+    try {
+      const [orders, chats] = await Promise.all([
+        api('/api/orders'),
+        api('/api/chats')
+      ]);
+      ordersCache = orders;
+      chatsCache  = chats;
+      renderStats(); renderRecent(); renderOrders(); renderChats(); updateChatNavBadge();
+    } catch(err){
+      if(String(err.message).indexOf('401')>=0){ clearToken(); showLogin(); return; }
+      showToast('Refresh failed: '+err.message, false);
+    }
+  }
 
   function renderStats(){
-    const o = getOrders();
+    const o = ordersCache;
     $('#sTotal').textContent = o.length;
     $('#sPending').textContent = o.filter(x=>x.status==='Payment Under Review'||x.status==='Pending Review'||x.status==='Order Received').length;
     $('#sProcessing').textContent = o.filter(x=>x.status==='Processing').length;
@@ -348,7 +392,7 @@
   function tidOf(o){ return o.trackingId || o.id; }
 
   function renderRecent(){
-    const rows = getOrders().slice(-8).reverse();
+    const rows = ordersCache.slice(0,8);
     const tb = $('#recentTbody');
     if(!rows.length){ tb.innerHTML = '<tr><td colspan="5" class="empty">No orders yet.</td></tr>'; return; }
     tb.innerHTML = rows.map(o=>`
@@ -364,7 +408,7 @@
   function renderOrders(){
     const q = ($('#fSearch').value||'').toLowerCase();
     const st = $('#fStatus').value;
-    let rows = getOrders().slice().reverse();
+    let rows = ordersCache.slice();
     if(st) rows = rows.filter(o=>o.status===st);
     if(q) rows = rows.filter(o => (tidOf(o)+' '+o.fullName+' '+o.email+' '+o.whatsapp).toLowerCase().includes(q));
     const tb = $('#ordersTbody');
@@ -380,97 +424,55 @@
       </tr>`).join('');
   }
 
-  window.openOrder = function(id){
-    const o = getOrders().find(x=>x.id===id); if(!o) return;
-    $('#omTitle').textContent = 'Order '+tidOf(o);
-    $('#omBody').innerHTML = `
-      <dl class="kv">
-        <dt>Tracking ID</dt><dd><span class="tid">${escapeHtml(tidOf(o))}</span></dd>
-        <dt>Status</dt><dd>${statusBadge(o.status)}</dd>
-        <dt>Full name</dt><dd>${escapeHtml(o.fullName)}</dd>
-        <dt>WhatsApp</dt><dd><a href="https://wa.me/${encodeURIComponent(o.whatsapp.replace(/[^\d]/g,''))}" target="_blank">${escapeHtml(o.whatsapp)}</a></dd>
-        <dt>Email</dt><dd>${escapeHtml(o.email)}</dd>
-        <dt>Country</dt><dd>${escapeHtml(o.country)}</dd>
-        <dt>Service</dt><dd>${escapeHtml(o.service)}</dd>
-        <dt>Notes</dt><dd>${escapeHtml(o.notes||'—')}</dd>
-        <dt>Submitted</dt><dd>${fmtDate(o.createdAt)}</dd>
-        <dt>Payment screenshot</dt><dd>${o.screenshot?`<img class="screenshot" src="${o.screenshot}" alt="payment"/>`:'—'}</dd>
-      </dl>
-      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px;font-weight:600">Update status (visible to customer via tracking)</div>
-      <div class="actions">
-        <button class="btn small" style="background:#8b5cf6;color:#fff" onclick="setStatus('${o.id}','Order Received')">1. Order Received</button>
-        <button class="btn small warn" onclick="setStatus('${o.id}','Payment Under Review')">2. Payment Under Review</button>
-        <button class="btn small info" onclick="setStatus('${o.id}','Payment Approved')">3. Payment Approved</button>
-        <button class="btn small" style="background:var(--accent2);color:#000" onclick="setStatus('${o.id}','Processing')">4. Processing</button>
-        <button class="btn small ok" onclick="setStatus('${o.id}','Completed')">5. Completed</button>
-        <button class="btn small bad" onclick="setStatus('${o.id}','Rejected')">Reject</button>
-      </div>`;
-    $('#orderModal').classList.add('on');
+  window.openOrder = async function(id){
+    try {
+      const o = await api('/api/orders/'+encodeURIComponent(id));
+      openOrderCache = o;
+      $('#omTitle').textContent = 'Order '+tidOf(o);
+      $('#omBody').innerHTML = `
+        <dl class="kv">
+          <dt>Tracking ID</dt><dd><span class="tid">${escapeHtml(tidOf(o))}</span></dd>
+          <dt>Status</dt><dd>${statusBadge(o.status)}</dd>
+          <dt>Full name</dt><dd>${escapeHtml(o.fullName)}</dd>
+          <dt>WhatsApp</dt><dd><a href="https://wa.me/${encodeURIComponent(String(o.whatsapp||'').replace(/[^\d]/g,''))}" target="_blank">${escapeHtml(o.whatsapp)}</a></dd>
+          <dt>Email</dt><dd>${escapeHtml(o.email)}</dd>
+          <dt>Country</dt><dd>${escapeHtml(o.country)}</dd>
+          <dt>Service</dt><dd>${escapeHtml(o.service)}</dd>
+          <dt>Notes</dt><dd>${escapeHtml(o.notes||'—')}</dd>
+          <dt>Submitted</dt><dd>${fmtDate(o.createdAt)}</dd>
+          <dt>Payment screenshot</dt><dd>${o.screenshot?`<img class="screenshot" src="${o.screenshot}" alt="payment"/>`:'—'}</dd>
+        </dl>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px;font-weight:600">Update status (visible to customer via tracking)</div>
+        <div class="actions">
+          <button class="btn small" style="background:#8b5cf6;color:#fff" onclick="setStatus('${o.id}','Order Received')">1. Order Received</button>
+          <button class="btn small warn" onclick="setStatus('${o.id}','Payment Under Review')">2. Payment Under Review</button>
+          <button class="btn small info" onclick="setStatus('${o.id}','Payment Approved')">3. Payment Approved</button>
+          <button class="btn small" style="background:var(--accent2);color:#000" onclick="setStatus('${o.id}','Processing')">4. Processing</button>
+          <button class="btn small ok" onclick="setStatus('${o.id}','Completed')">5. Completed</button>
+          <button class="btn small bad" onclick="setStatus('${o.id}','Rejected')">Reject</button>
+        </div>`;
+      $('#orderModal').classList.add('on');
+    } catch(err){ showToast('Load failed: '+err.message, false); }
   };
-  window.closeOrder = ()=> $('#orderModal').classList.remove('on');
-  window.setStatus = function(id, s){
-    const arr = getOrders();
-    const i = arr.findIndex(x=>x.id===id); if(i<0) return;
-    arr[i].status = s;
-    arr[i].updatedAt = new Date().toISOString();
-    setOrders(arr);
-    const msgs = getMsgs();
-    msgs.push({id:'m_'+Date.now(), orderId:id, from:'admin', body:`Your order status has been updated to: ${s}`, at:new Date().toISOString()});
-    setMsgs(msgs);
-    showToast('Status updated · customer can see it via tracking');
-    render();
-    closeOrder();
-  };
+  window.closeOrder = ()=> { $('#orderModal').classList.remove('on'); openOrderCache = null; };
 
-  // ---- Order Messages tab
-  function renderMsgs(){
-    const wrap = $('#msgsWrap');
-    const orders = getOrders();
-    const msgs = getMsgs();
-    const groups = {};
-    orders.forEach(o => groups[o.id] = {order:o, items:[]});
-    msgs.forEach(m => { if(groups[m.orderId]) groups[m.orderId].items.push(m); });
-    const list = Object.values(groups).filter(g=>g.items.length>0).reverse();
-    if(!list.length){ wrap.innerHTML='<div class="empty" style="background:var(--panel);border:1px solid var(--border);border-radius:12px">No order messages yet.</div>'; return; }
-    wrap.innerHTML = list.map(g=>`
-      <div class="msg-item">
-        <div class="who">${escapeHtml(g.order.fullName)} <span class="when">· ${escapeHtml(tidOf(g.order))}</span></div>
-        <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
-          ${g.items.map(m=>`
-            <div style="background:${m.from==='admin'?'rgba(8,217,214,.08)':'var(--panel2)'};padding:8px 12px;border-radius:8px;border:1px solid var(--border)">
-              <div class="when">${m.from==='admin'?'Admin':'Customer'} · ${fmtDate(m.at)}</div>
-              <div class="body">${escapeHtml(m.body)}</div>
-            </div>`).join('')}
-        </div>
-        <div class="reply-row">
-          <textarea placeholder="Type a reply to customer..." id="r_${g.order.id}"></textarea>
-          <button class="btn small info" onclick="sendReply('${g.order.id}')">Send</button>
-        </div>
-      </div>
-    `).join('');
-  }
-  window.sendReply = function(orderId){
-    const ta = document.getElementById('r_'+orderId);
-    const body = (ta.value||'').trim(); if(!body) return;
-    const msgs = getMsgs();
-    msgs.push({id:'m_'+Date.now(), orderId, from:'admin', body, at:new Date().toISOString()});
-    setMsgs(msgs);
-    ta.value=''; renderMsgs();
-    showToast('Reply sent');
+  window.setStatus = async function(id, s){
+    try {
+      await api('/api/orders/'+encodeURIComponent(id), { method:'PATCH', body: JSON.stringify({status:s}) });
+      showToast('Status updated · customer can see it via tracking');
+      await refreshAll();
+      closeOrder();
+    } catch(err){ showToast('Update failed: '+err.message, false); }
   };
 
   // ---- LIVE CHATS
-  function chatUnread(chatId){
-    const chats = getChats(); const c = chats[chatId]; if(!c) return 0;
-    const seen = getSeen()[chatId] || 0;
+  function chatUnread(chat){
+    const seen = getSeen()[chat.id] || 0;
     let n=0;
-    for(let i=seen;i<c.messages.length;i++) if(c.messages[i].from==='customer') n++;
+    for(let i=seen;i<chat.messages.length;i++) if(chat.messages[i].from==='customer') n++;
     return n;
   }
-  function totalUnread(){
-    const chats = getChats();
-    return Object.keys(chats).reduce((s,id)=>s+chatUnread(id),0);
-  }
+  function totalUnread(){ return chatsCache.reduce((s,c)=>s+chatUnread(c),0); }
   function updateChatNavBadge(){
     const b = $('#navChatBadge');
     const n = totalUnread();
@@ -479,19 +481,14 @@
   }
 
   function renderChats(){
-    const chats = getChats();
-    const list = Object.values(chats).sort((a,b)=>{
-      const at = new Date(a.updatedAt||a.createdAt).getTime();
-      const bt = new Date(b.updatedAt||b.createdAt).getTime();
-      return bt-at;
-    });
+    const list = chatsCache;
     const listEl = $('#chatList');
     if(!list.length){ listEl.innerHTML = '<div class="empty" style="padding:24px;font-size:13px">No customer chats yet.</div>'; }
     else {
       listEl.innerHTML = list.map(c=>{
         const last = c.messages[c.messages.length-1];
-        const snip = last ? (last.from==='admin'?'You: ':last.from==='customer'?'':'')+String(last.body||'').slice(0,60) : '';
-        const un = chatUnread(c.id);
+        const snip = last ? (last.from==='admin'?'You: ':'')+String(last.body||'').slice(0,60) : '';
+        const un = chatUnread(c);
         return `<div class="chat-row ${c.id===activeChatId?'active':''}" onclick="selectChat('${c.id}')">
           <div class="n"><span>${escapeHtml(c.name||'Guest')}</span>${un?`<span class="ub">${un}</span>`:''}</div>
           <div class="p">${escapeHtml(c.phone||'—')} · ${fmtDate(c.updatedAt||c.createdAt)}</div>
@@ -505,17 +502,15 @@
 
   window.selectChat = function(id){
     activeChatId = id;
-    // mark as seen
-    const chats = getChats(); const c = chats[id]; if(c){
-      const seen = getSeen(); seen[id] = c.messages.length; setSeen(seen);
-    }
+    const c = chatsCache.find(x=>x.id===id);
+    if(c){ const seen = getSeen(); seen[id] = c.messages.length; setSeen(seen); }
     renderChats();
   };
 
   function renderChatView(){
     const view = $('#chatView');
     if(!activeChatId){ view.innerHTML = '<div class="chat-placeholder">Select a conversation to view messages.</div>'; return; }
-    const c = getChats()[activeChatId];
+    const c = chatsCache.find(x=>x.id===activeChatId);
     if(!c){ activeChatId=null; view.innerHTML = '<div class="chat-placeholder">Conversation not found.</div>'; return; }
     view.innerHTML = `
       <div class="chat-view-hd">
@@ -535,53 +530,41 @@
       return `<div class="cmsg ${m.from}">${escapeHtml(m.body)}<span class="t">${fmtDate(m.at)}</span></div>`;
     }).join('');
     stream.scrollTop = stream.scrollHeight;
-    document.getElementById('chatComposeForm').addEventListener('submit', e=>{
+    document.getElementById('chatComposeForm').addEventListener('submit', async e=>{
       e.preventDefault();
       const inp = document.getElementById('chatComposeInput');
       const body = inp.value.trim(); if(!body) return;
-      const all = getChats(); const cc = all[activeChatId]; if(!cc) return;
-      cc.messages.push({from:'admin', body, at:new Date().toISOString()});
-      cc.updatedAt = new Date().toISOString();
-      setChats(all);
-      const seen = getSeen(); seen[activeChatId] = cc.messages.length; setSeen(seen);
       inp.value='';
-      renderChats();
+      try {
+        await api('/api/chats/'+encodeURIComponent(activeChatId)+'/messages', {
+          method:'POST', body: JSON.stringify({from:'admin', body})
+        });
+        await refreshAll();
+        // keep active chat selected and mark seen
+        const c2 = chatsCache.find(x=>x.id===activeChatId);
+        if(c2){ const seen = getSeen(); seen[activeChatId] = c2.messages.length; setSeen(seen); }
+        renderChats();
+      } catch(err){ showToast('Send failed: '+err.message, false); }
     });
     document.getElementById('chatComposeInput').focus();
   }
 
   function escapeHtml(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
 
-  // Cross-tab sync
-  window.addEventListener('storage', e=>{
-    if(!isAuthed()) return;
-    if(e.key===ORDERS_KEY || e.key===MSGS_KEY) render();
-    if(e.key===CHATS_KEY){
-      const chats = getChats();
-      // If new message arrived in active chat, notify
-      if(activeChatId && chats[activeChatId]){
-        const before = getSeen()[activeChatId] || 0;
-        const now = chats[activeChatId].messages.length;
-        if(now>before){
-          // check if there's a new customer message
-          const newCustomer = chats[activeChatId].messages.slice(before).some(m=>m.from==='customer');
-          if(newCustomer) showToast('New message from '+(chats[activeChatId].name||'customer'));
-        }
-      } else {
-        // notify for any new customer message
-        const t = totalUnread();
-        if(t>0) showToast('New customer message');
-      }
-      renderChats();
-    }
-  });
+  // ---- Polling
+  let pollTimer = null;
+  function startPolling(){ stopPolling(); pollTimer = setInterval(refreshAll, 3000); }
+  function stopPolling(){ if(pollTimer){ clearInterval(pollTimer); pollTimer=null; } }
 
-  // Poll for updates (safety, same-tab)
-  setInterval(()=>{ if(isAuthed()){ updateChatNavBadge(); } }, 3000);
+  // Order Messages tab: not used with the new backend (chat is the single message channel).
+  // Leave the section rendered empty for backwards-compat.
+  const msgsWrap = document.getElementById('msgsWrap');
+  if(msgsWrap) msgsWrap.innerHTML = '<div class="empty" style="background:var(--panel);border:1px solid var(--border);border-radius:12px">All customer messages appear under the Live Chats tab.</div>';
 
   // Init
   if(isAuthed()) showApp(); else showLogin();
 })();
+
 </script>
 </body>
 </html>
